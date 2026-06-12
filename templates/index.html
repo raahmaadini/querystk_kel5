@@ -86,7 +86,6 @@ async function doSearch(page) {
     <span class="meta-chip">Query: <b>${esc(q)}</b></span>
     <span class="meta-chip">Ditemukan: <b>${data.total}</b></span>
     <span class="meta-chip">Halaman: <b>${data.page}/${data.total_pages}</b></span>
-    <a href="/api/download_excel?q=${encodeURIComponent(q)}" class="meta-chip meta-dl">⬇ Unduh Excel</a>
   `;
 
   // cards
