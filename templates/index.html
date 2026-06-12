@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}Cari Berita · STKI{% endblock %}
+
+{% block content %}
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-eyebrow">Sistem Temu Kembali Informasi</div>
+  <h1 class="hero-title">Cari <span class="accent">Berita Internasional</span></h1>
+  <p class="hero-sub">TF-IDF · Cosine Similarity · By Kelompok 5 </p>
+
+  <!-- Search Bar -->
+  <form class="search-form" id="searchForm" onsubmit="return false;">
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input
+        type="text"
+        id="searchInput"
+        class="search-input"
+        placeholder="Masukkan kata kunci… contoh: perang, rudal, israel"
+        autocomplete="off"
+      />
+      <button type="button" class="search-btn" onclick="doSearch(1)">Cari</button>
+    </div>
+    <div class="search-tags" id="searchTags"></div>
+  </form>
+
+  <!-- Upload Korpus -->
+  {% if not has_corpus %}
+  <div class="notice notice-warn">
+    <b>⚠ Korpus belum dimuat.</b> Upload file Excel berita terlebih dahulu di bawah.
+  </div>
+  {% endif %}
+</section>
+
+
+<!-- HASIL PENCARIAN -->
+<section class="results-section" id="resultsSection" style="display:none">
+  <div class="results-meta" id="resultsMeta"></div>
+  <div class="results-grid" id="resultsGrid"></div>
+  <div class="pagination" id="pagination"></div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentQuery = "";
+let currentPage  = 1;
+
+const SAMPLE_TAGS = ["Tewas","Rudal","Israel","Perang","Serangan","Gaza","Ukraina"];
+
+// Sample tags
+const tagsEl = document.getElementById("searchTags");
+SAMPLE_TAGS.forEach(t => {
+  const span = document.createElement("span");
+  span.className = "tag";
+  span.textContent = t;
+  span.onclick = () => { document.getElementById("searchInput").value = t; doSearch(1); };
+  tagsEl.appendChild(span);
+});
+
+// Enter key
+document.getElementById("searchInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") doSearch(1);
+});
+
+async function doSearch(page) {
+  const q = document.getElementById("searchInput").value.trim();
+  if (!q) return;
+  currentQuery = q;
+  currentPage  = page;
+
+  const res  = await fetch(`/api/search?q=${encodeURIComponent(q)}&page=${page}`);
+  const data = await res.json();
+
+  if (data.error) {
+    showNotice(data.error, "error");
+    return;
+  }
+
+  document.getElementById("resultsSection").style.display = "";
+
+  // meta
+  document.getElementById("resultsMeta").innerHTML = `
+    <span class="meta-chip">Query: <b>${esc(q)}</b></span>
+    <span class="meta-chip">Ditemukan: <b>${data.total}</b></span>
+    <span class="meta-chip">Halaman: <b>${data.page}/${data.total_pages}</b></span>
+    <a href="/api/download_excel?q=${encodeURIComponent(q)}" class="meta-chip meta-dl">⬇ Unduh Excel</a>
+  `;
+
+  // cards
+  const grid = document.getElementById("resultsGrid");
+  grid.innerHTML = "";
+  if (data.results.length === 0) {
+    grid.innerHTML = "<p class='empty'>Tidak ada dokumen yang cocok.</p>";
+  } else {
+    data.results.forEach(r => {
+      grid.innerHTML += `
+        <a href="${esc(r.url)}" target="_blank" class="card">
+          <div class="card-rank">#${r.rank} · Dok ${r.doc_id} · Score ${r.score.toFixed(4)}</div>
+          <div class="card-title">${esc(r.judul)}</div>
+          <div class="card-date">${esc(r.tanggal)}</div>
+          <div class="card-snippet">${esc(r.isi)}</div>
+        </a>`;
+    });
+  }
+
+  // pagination
+  renderPagination(data.page, data.total_pages);
+}
+
+function renderPagination(page, total) {
+  const el = document.getElementById("pagination");
+  el.innerHTML = "";
+  if (total <= 1) return;
+
+  const makeBtn = (label, p, active=false) => {
+    const b = document.createElement("button");
+    b.className = "page-btn" + (active ? " page-btn--active" : "");
+    b.textContent = label;
+    b.onclick = () => doSearch(p);
+    el.appendChild(b);
+  };
+
+  if (page > 1) makeBtn("← Prev", page - 1);
+  for (let p = 1; p <= total; p++) makeBtn(p, p, p === page);
+  if (page < total) makeBtn("Next →", page + 1);
+}
+
+// UPLOAD
+const dropZone  = document.getElementById("dropZone");
+const fileInput = document.getElementById("fileInput");
+
+fileInput.addEventListener("change", () => uploadFile(fileInput.files[0]));
+dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("drag-over");
+  uploadFile(e.dataTransfer.files[0]);
+});
+
+async function uploadFile(file) {
+  if (!file) return;
+  const status = document.getElementById("uploadStatus");
+  status.textContent = "Memuat…";
+  status.className   = "upload-status loading";
+
+  const fd = new FormData();
+  fd.append("file", file);
+
+  try {
+    const res  = await fetch("/api/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (data.error) {
+      status.textContent = "❌ " + data.error;
+      status.className   = "upload-status error";
+    } else {
+      status.textContent = "✓ " + data.message;
+      status.className   = "upload-status success";
+      setTimeout(() => location.reload(), 1200);
+    }
+  } catch(e) {
+    status.textContent = "❌ Gagal upload";
+    status.className   = "upload-status error";
+  }
+}
+
+async function doScrape() {
+  const raw    = document.getElementById("scrapeUrls").value.trim();
+  const urls   = raw.split("\n").map(u => u.trim()).filter(Boolean);
+  const status = document.getElementById("scrapeStatus");
+  const icon   = document.getElementById("scrapeIcon");
+
+  if (!urls.length) { status.textContent = "Masukkan URL terlebih dahulu"; return; }
+
+  status.textContent = `Scraping ${urls.length} URL…`;
+  status.className   = "upload-status loading";
+  icon.textContent   = "⟳ spinning";
+
+  try {
+    const res  = await fetch("/api/scrape", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+    });
+    const data = await res.json();
+    if (data.error) {
+      status.textContent = "❌ " + data.error;
+      status.className   = "upload-status error";
+    } else {
+      status.textContent = "✓ " + data.message;
+      status.className   = "upload-status success";
+      setTimeout(() => location.reload(), 1500);
+    }
+  } catch(e) {
+    status.textContent = "❌ Gagal scraping";
+    status.className   = "upload-status error";
+  }
+  icon.textContent = "⟳";
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function showNotice(msg, type) {
+  alert(msg);
+}
+</script>
+{% endblock %}

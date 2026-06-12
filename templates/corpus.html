@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Korpus · STKI{% endblock %}
+
+{% block content %}
+<section class="hero hero--sm">
+  <div class="hero-eyebrow">Data Berita</div>
+  <h1 class="hero-title">Daftar <span class="accent">Korpus Dokumen</span></h1>
+  <p class="hero-sub">{{ corpus_size }} dokumen berita DetikNews tersimpan</p>
+</section>
+
+<section class="panel">
+  <div class="panel-header"><span class="panel-icon">☰</span> Semua Dokumen</div>
+  <div class="panel-body">
+    {% if docs %}
+    <div class="table-wrap">
+      <table class="corpus-table">
+        <thead>
+          <tr>
+            <th>#</th><th>Judul</th><th>Tanggal</th><th>Isi (preview)</th><th>URL</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in docs %}
+          <tr>
+            <td>{{ d.no }}</td>
+            <td><b>{{ d.judul }}</b></td>
+            <td>{{ d.tanggal }}</td>
+            <td class="snippet">{{ d.isi }}</td>
+            <td><a href="{{ d.url }}" target="_blank" class="link">Buka ↗</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <p>Korpus belum dimuat. <a href="/" class="link">Upload atau scrape berita</a> terlebih dahulu.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Evaluasi · STKI{% endblock %}
+
+{% block content %}
+<section class="hero hero--sm">
+  <div class="hero-eyebrow">Pengukuran Performa</div>
+  <h1 class="hero-title">Evaluasi <span class="accent">Mesin Pencari</span></h1>
+  <p class="hero-sub">Precision · Recall · F1 Score · MAP</p>
+</section>
+
+<section class="panel">
+  <div class="panel-header"><span class="panel-icon">⚙</span> Konfigurasi Ground Truth</div>
+  <div class="panel-body">
+    <p class="hint">Masukkan query dan indeks dokumen relevan (1-based, pisahkan koma). Format baris: <code>query:1,2,3</code></p>
+    <textarea id="gtInput" class="textarea" rows="8">Tewas:1,6,10,11,12,14,15,16,17,26,31,33,36,38,39,43,47,50
+Rudal:1,2,3,7,9,10,11,12,13,14,15,16,17,18,19,20,25,26,27,28,29,30,34,36,37,43,48,49,50
+Israel:1,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,29,30,32,33,34,35,36,37,38,39,40,42,43,44,45,46,47,48,49,50</textarea>
+    <button class="btn btn-primary" onclick="runEval()">▶ Jalankan Evaluasi</button>
+    <div id="evalStatus" class="upload-status"></div>
+  </div>
+</section>
+
+<section id="evalSection" style="display:none">
+  <div class="panel">
+    <div class="panel-header"><span class="panel-icon">◎</span> Hasil Evaluasi</div>
+    <div class="panel-body">
+      <div class="map-badge" id="mapBadge"></div>
+      <div class="table-wrap">
+        <table class="eval-table" id="evalTable">
+          <thead>
+            <tr>
+              <th>Query</th><th>Relevan</th><th>Tampil</th>
+              <th>TP</th><th>FP</th><th>FN</th>
+              <th>Precision</th><th>Recall</th><th>F1</th><th>AP</th>
+            </tr>
+          </thead>
+          <tbody id="evalTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="chart-title">Precision / Recall / F1 / AP per Query</div>
+      <canvas id="chartPRF"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Distribusi TP, FP, FN</div>
+      <canvas id="chartTPFP"></canvas>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+let chartPRF = null, chartTPFP = null;
+
+async function runEval() {
+  const raw    = document.getElementById("gtInput").value.trim();
+  const status = document.getElementById("evalStatus");
+
+  // Parse
+  const gt = {};
+  for (const line of raw.split("\n")) {
+    const [q, rest] = line.split(":").map(s => s.trim());
+    if (q && rest) {
+      gt[q] = rest.split(",").map(Number).filter(Boolean);
+    }
+  }
+  if (!Object.keys(gt).length) { status.textContent = "Format salah."; return; }
+
+  status.textContent = "Menghitung…";
+  status.className   = "upload-status loading";
+
+  try {
+    const res  = await fetch("/api/evaluate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ground_truth: gt }),
+    });
+    const data = await res.json();
+    if (data.error) {
+      status.textContent = "❌ " + data.error;
+      status.className = "upload-status error";
+      return;
+    }
+
+    status.textContent = "✓ Selesai";
+    status.className   = "upload-status success";
+    renderEval(data.results, data.map);
+    document.getElementById("evalSection").style.display = "";
+  } catch(e) {
+    status.textContent = "❌ Gagal: " + e.message;
+    status.className = "upload-status error";
+  }
+}
+
+function renderEval(results, map) {
+  // MAP badge
+  document.getElementById("mapBadge").innerHTML =
+    `<span>MAP (Mean Average Precision)</span><strong>${map.toFixed(4)}</strong>`;
+
+  // Table
+  const tbody = document.getElementById("evalTbody");
+  tbody.innerHTML = "";
+  let sP=0, sR=0, sF=0;
+  results.forEach(r => {
+    sP += r.Precision; sR += r.Recall; sF += r.F1;
+    tbody.innerHTML += `<tr>
+      <td>${r.Query}</td><td>${r['Total Relevan']}</td><td>${r['Total Tampil']}</td>
+      <td class="tp">${r.TP}</td><td class="fp">${r.FP}</td><td class="fn">${r.FN}</td>
+      <td>${r.Precision.toFixed(4)}</td><td>${r.Recall.toFixed(4)}</td>
+      <td>${r.F1.toFixed(4)}</td><td>${r.AP.toFixed(4)}</td>
+    </tr>`;
+  });
+  const n = results.length;
+  tbody.innerHTML += `<tr class="avg-row">
+    <td>Rata-rata</td><td></td><td></td><td></td><td></td><td></td>
+    <td>${(sP/n).toFixed(4)}</td><td>${(sR/n).toFixed(4)}</td><td>${(sF/n).toFixed(4)}</td><td></td>
+  </tr>`;
+
+  // Charts
+  const labels = results.map(r => r.Query);
+  const COLORS = {
+    P  : "rgba(249,115,22,.85)",
+    R  : "rgba(99,102,241,.85)",
+    F1 : "rgba(34,197,94,.85)",
+    AP : "rgba(251,191,36,.85)",
+    TP : "rgba(34,197,94,.85)",
+    FP : "rgba(239,68,68,.85)",
+    FN : "rgba(251,191,36,.85)",
+  };
+
+  if (chartPRF)  chartPRF.destroy();
+  if (chartTPFP) chartTPFP.destroy();
+
+  chartPRF = new Chart(document.getElementById("chartPRF"), {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label:"Precision", data: results.map(r=>r.Precision), backgroundColor: COLORS.P },
+        { label:"Recall",    data: results.map(r=>r.Recall),    backgroundColor: COLORS.R },
+        { label:"F1 Score",  data: results.map(r=>r.F1),        backgroundColor: COLORS.F1 },
+        { label:"AP",        data: results.map(r=>r.AP),        backgroundColor: COLORS.AP },
+      ],
+    },
+    options: {
+      responsive: true,
+      scales: { y: { min:0, max:1, ticks:{color:"#94a3b8"}, grid:{color:"rgba(255,255,255,.06)"} },
+                x: { ticks:{color:"#94a3b8"}, grid:{color:"rgba(255,255,255,.06)"} } },
+      plugins: { legend:{ labels:{ color:"#cbd5e1" } } },
+    },
+  });
+
+  chartTPFP = new Chart(document.getElementById("chartTPFP"), {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label:"TP", data: results.map(r=>r.TP), backgroundColor: COLORS.TP },
+        { label:"FP", data: results.map(r=>r.FP), backgroundColor: COLORS.FP },
+        { label:"FN", data: results.map(r=>r.FN), backgroundColor: COLORS.FN },
+      ],
+    },
+    options: {
+      responsive: true,
+      scales: { y: { ticks:{color:"#94a3b8"}, grid:{color:"rgba(255,255,255,.06)"} },
+                x: { ticks:{color:"#94a3b8"}, grid:{color:"rgba(255,255,255,.06)"} } },
+      plugins: { legend:{ labels:{ color:"#cbd5e1" } } },
+    },
+  });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}STK Kelompok 5{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+
+  <!-- NAV -->
+  <nav class="navbar">
+    <a href="/" class="brand">
+      <span class="brand-icon">◈</span>
+      <span>STK<span class="brand-accent">Kelompok 5</span></span>
+    </a>
+    <div class="nav-links">
+      <a href="/" class="nav-link {% if request.endpoint == 'index' %}active{% endif %}">Cari</a>
+      <a href="/corpus" class="nav-link {% if request.endpoint == 'halaman_corpus' %}active{% endif %}">Korpus</a>
+      <a href="/evaluasi" class="nav-link {% if request.endpoint == 'halaman_evaluasi' %}active{% endif %}">Evaluasi</a>
+    </div>
+    <div class="corpus-badge" id="navBadge">
+      <span class="dot {% if has_corpus %}dot-green{% else %}dot-red{% endif %}"></span>
+      <span>{{ corpus_size }} dok</span>
+    </div>
+  </nav>
+
+  <!-- MAIN -->
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <p>Sistem Temu Kembali Informasi · TF-IDF &amp; Cosine Similarity · Kelompok 5 — 2025</p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
